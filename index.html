@@ -583,18 +583,33 @@
     const calcPayBtn = document.getElementById("calcPayBtn");
     const calcTagEl = document.getElementById("calcTag");
 
-    const MONTH_STOPS = [30, 60, 90, 120, 150, 180, 210, 240, 270, 300, 330, 360];
-    const SNAP_RADIUS = 3;
+    // Таблица тарифов по месяцам (30 дней = 1 месяц) из скриншота
+    const TARIFF_TABLE = [
+      { days: 30,  months: 1,  price: 29 },
+      { days: 60,  months: 2,  price: 39 },
+      { days: 90,  months: 3,  price: 49 },
+      { days: 120, months: 4,  price: 59 },
+      { days: 150, months: 5,  price: 65 },
+      { days: 180, months: 6,  price: 69 },
+      { days: 210, months: 7,  price: 75 },
+      { days: 240, months: 8,  price: 79 },
+      { days: 270, months: 9,  price: 85 },
+      { days: 300, months: 10, price: 89 },
+      { days: 330, months: 11, price: 95 },
+      { days: 360, months: 12, price: 99 }
+    ];
 
+    const SNAP_RADIUS = 3;
     let currentStartParam = "premium_30d_29_00tjs";
 
     function snapDays(rawDays) {
-      for (const m of MONTH_STOPS) {
-        if (Math.abs(rawDays - m) <= SNAP_RADIUS) {
-          return { days: m, isMonthStop: true };
+      for (const item of TARIFF_TABLE) {
+        if (Math.abs(rawDays - item.days) <= SNAP_RADIUS) {
+          return { days: item.days, monthStop: item };
         }
       }
-      return { days: rawDays, isMonthStop: false };
+      const exact = TARIFF_TABLE.find(item => item.days === rawDays);
+      return { days: rawDays, monthStop: exact || null };
     }
 
     function formatDuration(days) {
@@ -611,44 +626,44 @@
     }
 
     function calcSubscription(days) {
-      const MONTH_DAYS = 30;
-      const MONTH_PRICE = 29.0;
-      const MAX_DAYS = 360;
-      const MAX_PRICE = 99.0;
+      const MONTH_PRICE = 29;
+      const basePrice = (days / 30) * MONTH_PRICE;
 
-      if (days <= MONTH_DAYS) {
+      const exact = TARIFF_TABLE.find(item => item.days === days);
+      if (exact) {
+        const discountPct = Math.max(0, (1 - exact.price / basePrice) * 100);
         return {
-          price: MONTH_PRICE,
-          discountPct: 0,
-          note: "1 моҳ"
+          price: exact.price,
+          discountPct,
+          note: `${exact.months} моҳ`
         };
       }
 
-      const basePrice = (days / MONTH_DAYS) * MONTH_PRICE;
-      const maxDiscount = 1 - MAX_PRICE / ((MAX_DAYS / MONTH_DAYS) * MONTH_PRICE);
-      const progress = (days - MONTH_DAYS) / (MAX_DAYS - MONTH_DAYS);
-      const discount = maxDiscount * Math.pow(progress, 0.72);
+      let left = TARIFF_TABLE[0];
+      let right = TARIFF_TABLE[TARIFF_TABLE.length - 1];
 
-      let price = days >= MAX_DAYS ? MAX_PRICE : basePrice * (1 - discount);
-
-      const roundedPrice = Number(price.toFixed(2));
-      if (days < MAX_DAYS && roundedPrice >= MAX_PRICE) {
-        price = MAX_PRICE - 0.35;
+      for (let i = 0; i < TARIFF_TABLE.length - 1; i++) {
+        if (days > TARIFF_TABLE[i].days && days < TARIFF_TABLE[i + 1].days) {
+          left = TARIFF_TABLE[i];
+          right = TARIFF_TABLE[i + 1];
+          break;
+        }
       }
 
-      const actualDiscountPct = Math.max(0, (1 - price / basePrice) * 100);
-      const monthIndex = days % 30 === 0 ? `${days / 30} моҳ` : "Тахфиф";
+      const ratio = (days - left.days) / (right.days - left.days);
+      const price = left.price + ratio * (right.price - left.price);
+      const discountPct = Math.max(0, (1 - price / basePrice) * 100);
 
       return {
         price,
-        discountPct: actualDiscountPct,
-        note: monthIndex
+        discountPct,
+        note: `${left.months}..${right.months} моҳ`
       };
     }
 
     function updateCalculator() {
       const rawDays = parseInt(slider.value, 10) || 30;
-      const { days, isMonthStop } = snapDays(rawDays);
+      const { days, monthStop } = snapDays(rawDays);
 
       if (days !== rawDays) {
         slider.value = String(days);
@@ -667,8 +682,8 @@
       calcDaysEl.textContent = durationText;
       calcDaysRawEl.textContent = `${days} рӯз`;
       calcPriceEl.textContent = priceText;
-      calcNoteEl.textContent = isMonthStop ? `${days / 30} моҳ` : note;
-      calcTagEl.textContent = discountPct > 0
+      calcNoteEl.textContent = monthStop ? `${monthStop.months} моҳ` : note;
+      calcTagEl.textContent = discountPct > 0.05
         ? `-${discountPct.toFixed(1)}% тахфиф`
         : "0% тахфиф";
 
